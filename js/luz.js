@@ -75,7 +75,11 @@ window.Luz = (() => {
 
   // [1] ruído procedural: valor + fbm. Alimenta poças, névoa, nuvens,
   // chama, madeira da porta, dissolução entre fotos e o grão do filme.
+  // smoothstep com bordas invertidas é indefinido em GLSL e muda de placa
+  // para placa; esta versão dá o mesmo resultado em todas
+  const SM = `float sm(float a, float b, float x){ x=clamp((x-a)/(b-a),0.,1.); return x*x*(3.-2.*x); }`;
   const RUIDO = `
+  ${SM}
   float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
   float ruido(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
     return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
@@ -92,7 +96,7 @@ window.Luz = (() => {
   uniform vec3 luz, corLuz; uniform vec2 cam;
   ${RUIDO}
   // as duas fotos se dissolvem uma na outra como papel queimando [1]
-  float queima(vec2 p){ return smoothstep(-.12,.12, troca*1.24-.12 - fbm(p*5.)*1.0+.0); }
+  float queima(vec2 p){ return sm(-.12,.12, troca*1.24-.12 - fbm(p*5.)*1.0+.0); }
   vec3 foto(vec2 p, float lod){
     p = clamp(p, .002, .998);
     vec3 a = textureLod(fA, mix(corteA.xy, corteA.zw, p), lod).rgb;
@@ -108,7 +112,7 @@ window.Luz = (() => {
     vec2 vp=(cx.xy+cx.zw)*.5, h=(cx.zw-cx.xy)*.5, d=(p-vp)/h;
     float kx=abs(d.x), ky=abs(d.y), k=max(1., max(kx,ky)), z=1./k;
     pos = vec3((p-vp)*vec2(asp,1.)*z, z);
-    float lado = smoothstep(-.1,.1,kx-ky), fora = smoothstep(1.,1.12,k);
+    float lado = sm(-.1,.1,kx-ky), fora = sm(1.,1.12,k);
     vec3 np = mix(vec3(0,-sign(d.y),0), vec3(-sign(d.x),0,0), lado);
     n = normalize(mix(vec3(0,0,-1), np, fora));
     chao = fora*(1.-lado)*step(0.,d.y);
@@ -121,12 +125,12 @@ window.Luz = (() => {
     vec2 e = vec2((p.x-.5)*2.2, (1.-p.y)*1.4);
     vec3 c = ceu>1.5 ? mix(vec3(.05,.02,.045), vec3(.012,.008,.02), e.y) : mix(vec3(.10,.17,.30), vec3(.02,.05,.13), e.y);
     vec2 q = e*vec2(1.6,3.2)/(1.6-e.y*.6) + vec2(t*.012,0);
-    float nuv = smoothstep(.35,.8, fbm(q*1.7+fbm(q*2.3)*.9));
+    float nuv = sm(.35,.8, fbm(q*1.7+fbm(q*2.3)*.9));
     vec2 L = ceu>1.5 ? vec2(.62,1.12) : vec2(-.62,1.16);
     float d = length(e-L);
-    lua = smoothstep(.085,.075,d);
+    lua = sm(.085,.075,d);
     vec3 cl = ceu>1.5 ? vec3(1.,.5,.38) : vec3(.85,.93,1.);
-    float est = step(.9965, hash(floor(e*150.)))*smoothstep(.32,.0,length(fract(e*150.)-.5))*2.*(.5+.5*sin(t*1.3+e.x*90.));
+    float est = step(.9965, hash(floor(e*150.)))*sm(.32,.0,length(fract(e*150.)-.5))*2.*(.5+.5*sin(t*1.3+e.x*90.));
     c += est*.5*(1.-nuv);
     c += cl*(lua*(2.6+2.4*ruido(e*26.)) + .22*exp(-d*4.))*(1.-nuv*.75);
     c += cl*nuv*(.03+.20*exp(-d*3.));
@@ -136,7 +140,7 @@ window.Luz = (() => {
   // vulto: a sombra de alguém entre a lanterna e a parede
   float corpo(vec2 p){
     float cab = length(p-vec2(0,-.36))-.085;
-    vec2 q = abs(p-vec2(0,.1))-vec2(.085+.05*smoothstep(-.3,-.12,p.y),.34);
+    vec2 q = abs(p-vec2(0,.1))-vec2(.085+.05*sm(-.3,-.12,p.y),.34);
     float tr = length(max(q,0.))-.05;
     float h = clamp(.5+.5*(tr-cab)/.1,0.,1.);
     return mix(tr,cab,h)-.1*h*(1.-h);
@@ -167,13 +171,13 @@ window.Luz = (() => {
     // [3] rugosidade: liso onde a foto é uniforme e clara (louça, metal,
     // verniz), áspero onde há textura; poças [1] viram espelho no chão
     float textura = clamp(length(g)*2.2,0.,1.);
-    float rug = clamp(.86 - .42*smoothstep(.35,.95,l0) + .3*textura, .16, 1.);
-    float poca = chao*smoothstep(.46,.62, fbm(pos.xz*vec2(9.,5.)/max(pos.z,.2)+3.))*clamp(molhado,0.,1.2);
+    float rug = clamp(.86 - .42*sm(.35,.95,l0) + .3*textura, .16, 1.);
+    float poca = chao*sm(.46,.62, fbm(pos.xz*vec2(9.,5.)/max(pos.z,.2)+3.))*clamp(molhado,0.,1.2);
     rug = mix(rug, .07, clamp(poca,0.,1.));
     vec3 N = normalize(n + vec3(-g,0.)*mix(1.,.12,clamp(poca,0.,1.)));
 
     // [4] oclusão: quinas da caixa + frestas (vizinhança mais clara que o ponto)
-    float fora = smoothstep(1.,1.1,k2.y);
+    float fora = sm(1.,1.1,k2.y);
     float ao = 1. - .38*fora*exp(-k2.x*7.) - .3*exp(-abs(k2.y-1.)*9.)*step(.04,cx.z-cx.x);
     ao *= 1. - .55*clamp((lBaixa-l0)*1.5,0.,1.);
     ao = mix(ao, 1., limpo*.7);
@@ -183,7 +187,7 @@ window.Luz = (() => {
     vec3 L = lp*vec3(.72,.72,1.) - vec3(0,.02,.20*lp.z+.06);
     vec3 dl = L-pos; float d2 = dot(dl,dl); vec3 Ld = normalize(dl);
     float dt = length((p-luz.xy)*vec2(asp,1.));
-    float cone = smoothstep(.62,.02,dt);
+    float cone = sm(.62,.02,dt);
     float quente = exp(-dt*dt*16.);
 
     // [6] sombras suaves: marcha até a luz pelo relevo; quanto mais longe
@@ -194,7 +198,7 @@ window.Luz = (() => {
       oc = max(oc, (altura(q,1.+s*3.)-h0-s*.16)*(1.-s*.75)*3.2);
     }
     float vultoS = 0.;
-    float som = 1.-clamp(oc,0.,.86)*smoothstep(.02,.12,dt);
+    float som = 1.-clamp(oc,0.,.86)*sm(.02,.12,dt);
 
     // o vulto usa a mesma ideia: penumbra pela distância à luz
     if (vulto>0.){
@@ -204,14 +208,14 @@ window.Luz = (() => {
       vec2 c = vec2(luz.x+lado*.17+.03*sin(t*.31), .47+.03*sin(t*.4));
       float pen = .022+.06*length(luz.xy-c);
       float sd = corpo((p-c)*vec2(asp,1.)/(.86+.08*sin(t*.23)));
-      float quando = smoothstep(.42,.66, ruido(vec2(t*.16,7.)));
-      vultoS = vulto*quando*(1.-smoothstep(-pen,pen,sd))*(1.-.6*chao);
+      float quando = sm(.42,.66, ruido(vec2(t*.16,7.)));
+      vultoS = vulto*quando*(1.-sm(-pen,pen,sd))*(1.-.6*chao);
       som *= 1.-.97*vultoS;
     }
 
     float dif = max(dot(N,Ld),0.)*.75+.25;
     vec3 V = normalize(vec3(0,0,0)-pos), H = normalize(Ld+V);
-    float esp = pow(max(dot(N,H),0.), mix(260.,6.,rug))*(1.-rug)*2.4*smoothstep(.10,.42,l0);   // vão escuro não é verniz
+    float esp = pow(max(dot(N,H),0.), mix(260.,6.,rug))*(1.-rug)*2.4*sm(.10,.42,l0);   // vão escuro não é verniz
     float queda = 1./(1.+d2*14.);
     vec3 lz = corLuz*luz.z*som*(cone*1.25+quente*.9)*(.45+.75*queda);
     vec3 c = alb*(amb*ao*(1.-.6*vultoS)*mix(vec3(1),vec3(.8,.92,1.),.5) + lz*dif*mix(1.,ao,.6)) + esp*lz*.5;
@@ -224,8 +228,8 @@ window.Luz = (() => {
         float fres = .04+.96*pow(1.-clamp(pos.z<1.?abs(V.y):0.,0.,1.),4.);
         vec3 r = foto(m, 1.+rug*5.);
         float fm = length((m-luz.xy)*vec2(asp,1.));
-        r *= amb*1.2 + corLuz*luz.z*1.4*smoothstep(.6,.0,fm) + lz*.5;
-        float f = chao*mix(.05,.62,clamp(poca,0.,1.))*(.35+.65*fres)*molhado*smoothstep(0.,.1,m.y);
+        r *= amb*1.2 + corLuz*luz.z*1.4*sm(.6,.0,fm) + lz*.5;
+        float f = chao*mix(.05,.62,clamp(poca,0.,1.))*(.35+.65*fres)*molhado*sm(0.,.1,m.y);
         c = mix(c, c*.45+r, clamp(f,0.,.85));
       }
     }
@@ -235,15 +239,16 @@ window.Luz = (() => {
       vec3 f3 = foto(p,2.);
       float lc = sqrt(dot(f3,LUM));
       float lim = ceu>1.5 ? .15 : .34;
-      float m = smoothstep(lim, lim+.14, sqrt(dot(base,LUM)))*smoothstep(.52,.30,p.y);
+      float m = sm(lim, lim+.14, sqrt(dot(base,LUM)))*sm(.52,.30,p.y);
       // a casa fica de fora da máscara (janelas também refletem azul)
-      m *= 1.-smoothstep(.30,.24,abs(p.x-.53))*smoothstep(.10,.16,p.y);
+      m *= 1.-sm(.30,.24,abs(p.x-.53))*sm(.10,.16,p.y);
       float lua; vec3 s = ceuHDR(p, lua);
       c = mix(c, c*.30+s, m);
       // o mesmo céu ilumina a cena por cima (é para isso que serve um HDRI)
       c += alb*(ceu>1.5?vec3(.05,.02,.03):vec3(.03,.055,.09))*max(-N.y,0.)*ao;
     }
-    cor = vec4(max(c,0.)*aberta, 1.);
+    if (any(isnan(c)) || any(isinf(c))) c = vec3(0);   // um pixel inválido contaminaria o rastro inteiro
+    cor = vec4(clamp(c,0.,40.)*aberta, 1.);
   }`;
 
   // [9] partículas: poeira que só existe onde a luz alcança
@@ -251,6 +256,7 @@ window.Luz = (() => {
   precision highp float;
   uniform float t, asp, px, tipo, aberta; uniform vec3 luz, corPo; uniform vec2 cam;
   out float a; out vec3 c;
+  ${SM}
   float h(float n){ return fract(sin(n*127.1)*43758.5453); }
   void main(){
     float i=float(gl_VertexID), z=.35+h(i+.3)*1.3;
@@ -259,14 +265,15 @@ window.Luz = (() => {
     p = fract(p + cam*z*.02);
     float d = length((p-luz.xy)*vec2(asp,1.));
     float pisca = .55+.45*sin(t*(1.+h(i+5.)*2.)+i);
-    a = (.05 + 1.1*luz.z*smoothstep(.42,.0,d))*pisca*aberta/(.6+z*.7);
+    a = (.05 + 1.1*luz.z*sm(.42,.0,d))*pisca*aberta/(.6+z*.7);
     c = corPo;
     gl_Position = vec4(p.x*2.-1., 1.-p.y*2., 0, 1);
     gl_PointSize = px*(1.4+z*z*3.4);
   }`;
   const PO_F = `#version 300 es
   precision mediump float; in float a; in vec3 c; out vec4 cor;
-  void main(){ float d=length(gl_PointCoord-.5)*2.; cor=vec4(c*a*smoothstep(1.,.0,d)*.55,0.); }`;
+  ${SM}
+  void main(){ float d=length(gl_PointCoord-.5)*2.; cor=vec4(c*a*sm(1.,.0,d)*.55,0.); }`;
 
   const AR = `#version 300 es
   precision highp float;
@@ -300,13 +307,13 @@ window.Luz = (() => {
     // b) o feixe da lanterna, que sai da mão do visitante
     vec2 A=vec2(.5+(luz.x-.5)*.25,1.18), S=vec2(asp,1.), ab=(luz.xy-A)*S, ap=(uv-A)*S;
     float h=clamp(dot(ap,ab)/dot(ab,ab),0.,1.15), larg=mix(.02,.25,h);
-    float feixe=smoothstep(larg,0.,length(ap-ab*h))*smoothstep(1.15,.8,h)*smoothstep(.15,.95,h);
+    float feixe=sm(larg,0.,length(ap-ab*h))*sm(1.15,.8,h)*sm(.15,.95,h);
     float ne=fbm(uv*vec2(3.*asp,3.)+vec2(t*.05,-t*.03)+fbm(uv*4.-t*.02));
     v += corLuz*luz.z*feixe*(.02+.20*ne*ne)*1.0;
     v += corLuz*luz.z*.05*exp(-length((uv-luz.xy)*S)*6.)*(.5+ne);
     c += v*nevoa*aberta;
     // névoa rasteira
-    c += vec3(.55,.62,.6)*.035*nevoa*smoothstep(.55,1.,uv.y)*smoothstep(.35,.75,ne)*aberta;
+    c += vec3(.55,.62,.6)*.035*nevoa*sm(.55,1.,uv.y)*sm(.35,.75,ne)*aberta;
 
     // [11] acumulação: o quadro anterior ainda não apagou
     cor = vec4(mix(c, texture(antes, tx(uv)).rgb, mistura), 1.);
@@ -360,6 +367,20 @@ window.Luz = (() => {
         }
       }
     };
+  }
+
+  // roda cada etapa isolada e conta o que esta máquina aceita (diagnostico.html)
+  function diagnostico() {
+    const r = [], gl = document.createElement("canvas").getContext("webgl2");
+    r.push(["WebGL2", !!gl, gl ? "" : "desligado ou sem suporte neste navegador"]);
+    if (!gl) return r;
+    const d = gl.getExtension("WEBGL_debug_renderer_info");
+    r.push(["placa de vídeo", true, String(gl.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : gl.RENDERER))]);
+    r.push(["cor em ponto flutuante", !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float")), ""]);
+    [["porta", VERT, PORTA], ["cena", VERT, CENA], ["partículas", PO_V, PO_F], ["ar", VERT, AR], ["filme", VERT, FILME]].forEach(([n, v, f]) => {
+      try { programa(gl, v, f); r.push(["shader: " + n, true, ""]); } catch (e) { r.push(["shader: " + n, false, String(e.message).slice(0, 400)]); }
+    });
+    return r;
   }
 
   const CALMO = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -566,24 +587,24 @@ window.Luz = (() => {
     float a=painel(p,vec2(.27*asp,.25),vec2(.155*asp,.17)), b=painel(p,vec2(.73*asp,.25),vec2(.155*asp,.17));
     float c=painel(p,vec2(.27*asp,.74),vec2(.155*asp,.18)), d=painel(p,vec2(.73*asp,.74),vec2(.155*asp,.18));
     float s=min(min(a,b),min(c,d));
-    float h=.9; h-=.55*smoothstep(.012,-.004,s); h+=.45*smoothstep(-.03,-.052,s);
-    h+=(veio(p)-.5)*.32; h-=.5*smoothstep(.60,.72,fbm(p*vec2(9.,3.)+20.))*.35;
+    float h=.9; h-=.55*sm(.012,-.004,s); h+=.45*sm(-.03,-.052,s);
+    h+=(veio(p)-.5)*.32; h-=.5*sm(.60,.72,fbm(p*vec2(9.,3.)+20.))*.35;
     // arranhões, perto da maçaneta: alguém quis sair
     for(int i=0;i<5;i++){ float k=float(i); vec2 q=p-vec2((.60+k*.035)*asp,.60+k*.012); q.x+=q.y*.28+(ruido(vec2(q.y*22.,k))-.5)*.012;
-      h-=.4*smoothstep(.0045,.0,abs(q.x))*smoothstep(.10,.03,abs(q.y)); }
+      h-=.4*sm(.0045,.0,abs(q.x))*sm(.10,.03,abs(q.y)); }
     return h;
   }
   void main(){
     vec2 p=vec2(uv.x*asp,uv.y); float e=.0022, h=alt(p);
     vec3 N=normalize(vec3((h-alt(p+vec2(e,0)))*5.,(h-alt(p+vec2(0,e)))*5.,1.));
     float v=veio(p), g=fbm(p*3.+9.);
-    vec3 alb=mix(vec3(.055,.024,.010),vec3(.20,.095,.040),smoothstep(.25,.75,v))*mix(.55,1.1,g);
+    vec3 alb=mix(vec3(.055,.024,.010),vec3(.20,.095,.040),sm(.25,.75,v))*mix(.55,1.1,g);
     float rug=clamp(.42+.45*g,.2,1.);
-    float ao=clamp(.35+h*.75,.2,1.)*(1.-.55*smoothstep(.86,1.,max(abs(uv.x-.5),abs(uv.y-.5))*2.));
+    float ao=clamp(.35+h*.75,.2,1.)*(1.-.55*sm(.86,1.,max(abs(uv.x-.5),abs(uv.y-.5))*2.));
     vec3 LP=vec3(luz.x*asp,luz.y,.34);
     // maçaneta: esfera de latão com sombra suave na madeira
     vec2 mc=vec2(.90*asp,.515); float R=.026, dm=length(p-mc); float metal=0.;
-    vec2 sd=(mc-LP.xy)*.16; float som=1.-.75*smoothstep(R*2.1,R*.5,length(p-mc-sd));
+    vec2 sd=(mc-LP.xy)*.16; float som=1.-.75*sm(R*2.1,R*.5,length(p-mc-sd));
     if(dm<R){ metal=1.; vec2 q=(p-mc)/R; N=normalize(vec3(q,sqrt(1.-dot(q,q)))); alb=vec3(.42,.27,.09)*mix(.6,1.1,fbm(p*60.)); rug=.24; ao=1.; som=1.; }
     vec3 L=LP-vec3(p,metal*R); float d2=dot(L,L); L=normalize(L); vec3 H=normalize(L+vec3(0,0,1));
     float ch=1.+.10*sin(t*5.3)*sin(t*2.1);
@@ -625,5 +646,5 @@ window.Luz = (() => {
     } catch (e) { console.warn("Luz: porta comum.", e); return null; }
   }
 
-  return { montar, porta };
+  return { montar, porta, diagnostico };
 })();

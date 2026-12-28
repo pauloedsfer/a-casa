@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>diagnóstico da luz</title>
+<style>body{background:#050805;color:#7dff7d;font:16px/1.6 "Courier New",monospace;max-width:640px;margin:0 auto;padding:24px 16px}
+li{margin:6px 0;overflow-wrap:anywhere}.nao{color:#ff6b6b}#final{border:1px solid;padding:12px;font-weight:bold}a{color:inherit}</style></head>
+<body><h1>diagnóstico da luz</h1><p>versão da casa: <b>v20</b></p><p id="final">testando...</p><ul id="lista"></ul>
+<p><a href="/">voltar ao saguão</a></p>
+<script src="js/luz.js?v=20"></script>
+<script>
+  const lista = document.getElementById("lista"), final = document.getElementById("final");
+  try {
+    const r = Luz.diagnostico();
+    r.forEach(([n, ok, x]) => { const li = document.createElement("li"); li.className = ok ? "" : "nao"; li.textContent = (ok ? "OK · " : "FALHOU · ") + n + (x ? ": " + x : ""); lista.appendChild(li); });
+    const bom = r.every((i) => i[1]);
+    final.textContent = bom ? "Esta máquina aceita a luz nova." : "Esta máquina recusou a luz nova: o jogo mostra a versão antiga.";
+    final.className = bom ? "" : "nao";
+  } catch (e) { final.textContent = "erro: " + e.message; final.className = "nao"; }
+</script></body></html>
