@@ -48,11 +48,8 @@ window.Foto = {
     // sem arquivo? some com a imagem, mantém a moldura e a legenda.
     img.addEventListener("error", () => { img.style.opacity = "0"; });
 
-    // a luz viva (js/luz.js). null = placa sem suporte → fica a <img> comum
-    const luz = window.Luz ? Luz.montar(quadro, {
-      medo: () => (window.Casa ? Casa.getMedo() : 0),
-      aoFalhar: () => { dica.hidden = true; }
-    }) : null;
+    // a luz viva (js/luz.js). sem WebGL, ela mesma devolve a lanterna em CSS
+    const luz = window.Luz ? Luz.montar(quadro, { medo: () => (window.Casa ? Casa.getMedo() : 0) }) : null;
     const dica = document.createElement("div");
     dica.className = "dica-luz";
     dica.textContent = "mova a lanterna";

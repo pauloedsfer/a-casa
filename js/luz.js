@@ -2,11 +2,9 @@
    Luz — o motor gráfico da casa (WebGL2 puro, sem bibliotecas).
 
    Pega a foto estática de um cômodo e a reilumina em tempo real:
-   o visitante segura uma lanterna. Três passagens por quadro:
-
-     1. CENA   foto → superfície → luz
-     2. AR     o que acontece entre a superfície e o olho
-     3. FILME  o que acontece dentro da câmera
+   o visitante segura uma lanterna. Tudo sai de UM shader, numa
+   passagem só, direto na tela. A primeira versão usava quatro
+   passagens em ponto flutuante e derrubava placas antigas.
 
    Onde mora cada técnica (procure pelo número no código):
      [1] ruído procedural    [2] mapa de normais   [3] rugosidade
@@ -21,8 +19,8 @@
    parede do fundo ("caixa"), que basta para reconstruir a sala
    como uma caixa em perspectiva e saber o que é chão ou parede.
 
-   Se a placa não der conta, montar() devolve null e a foto comum
-   (com o filtro em CSS) continua no lugar. Nada quebra.
+   Sem WebGL, ou se a placa cair, entra a lanterna em CSS sobre a
+   foto comum. Nada quebra e nada fica apagado.
    ============================================================ */
 
 window.Luz = (() => {
@@ -84,7 +82,7 @@ window.Luz = (() => {
   float ruido(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
     return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
   float fbm(vec2 p){ float a=.5, s=0.; mat2 m=mat2(.8,.6,-.6,.8);
-    for(int i=0;i<5;i++){ s+=a*ruido(p); p=m*p*2.03+17.; a*=.5; } return s; }
+    for(int i=0;i<4;i++){ s+=a*ruido(p); p=m*p*2.03+17.; a*=.5; } return s; }
   const vec3 LUM = vec3(.2126,.7152,.0722);`;
 
   const CENA = `#version 300 es
@@ -92,17 +90,17 @@ window.Luz = (() => {
   in vec2 uv; out vec4 cor;
   uniform sampler2D fA, fB;
   uniform vec4 corteA, corteB, cxA, cxB;
-  uniform float troca, t, asp, relevo, molhado, ceu, vulto, amb, aberta, limpo;
-  uniform vec3 luz, corLuz; uniform vec2 cam;
+  uniform float troca, t, asp, relevo, molhado, ceu, vulto, amb, aberta, limpo, nevoa, po, medo, sat, contraste;
+  uniform vec3 luz, corLuz, foco, corFoco, corPo, sombra, ganho; uniform vec2 cam, rastro;
   ${RUIDO}
   // as duas fotos se dissolvem uma na outra como papel queimando [1]
-  float queima(vec2 p){ return sm(-.12,.12, troca*1.24-.12 - fbm(p*5.)*1.0+.0); }
+  float Q = 0.;   // calculada uma vez por pixel, não a cada leitura da foto
   vec3 foto(vec2 p, float lod){
     p = clamp(p, .002, .998);
     vec3 a = textureLod(fA, mix(corteA.xy, corteA.zw, p), lod).rgb;
     if (troca <= 0.) return a*a;
     vec3 b = textureLod(fB, mix(corteB.xy, corteB.zw, p), lod).rgb;
-    a = mix(a, b, queima(p)); return a*a;              // ~sRGB → linear
+    a = mix(a, b, Q); return a*a;              // ~sRGB → linear
   }
   float altura(vec2 p, float lod){ return sqrt(dot(foto(p,lod), LUM))*relevo; }
 
@@ -146,7 +144,10 @@ window.Luz = (() => {
     return mix(tr,cab,h)-.1*h*(1.-h);
   }
 
+  vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
+
   void main(){
+    if (troca>0.) Q = sm(-.12,.12, troca*1.24-.12-fbm(uv*5.));
     // proporção da caixa no espaço já cortado, interpolada na troca
     vec4 a = (cxA-corteA.xyxy)/(corteA.zw-corteA.xy).xyxy;
     vec4 b = (cxB-corteB.xyxy)/(corteB.zw-corteB.xy).xyxy;
@@ -158,7 +159,11 @@ window.Luz = (() => {
     vec2 p = (uv-.5)*.965+.5 + cam*(k2.y-1.)*.010;
     sala(p, pos, n, chao, k2);
 
-    vec3 base = foto(p, 0.);
+    // [8] dispersão: a lente separa as cores nas bordas
+    // [11] e o movimento da lanterna borra a leitura na direção dele
+    vec2 re = uv-.5; vec2 dsp = re*dot(re,re)*(.010+.016*medo);
+    vec3 base = vec3(foto(p+dsp,0.).r, foto(p,0.).g, foto(p-dsp,0.).b);
+    base = mix(base, (foto(p+rastro*.12,1.)+foto(p-rastro*.12,1.))*.5, clamp(length(rastro)*9.,0.,.6));
     float lBaixa = sqrt(dot(foto(p,4.5),LUM)), l0 = sqrt(dot(base,LUM));
     // tira parte do flash que já veio na foto, senão a lanterna não manda
     vec3 alb = base / mix(1., .28+1.15*lBaixa, mix(.62,.0,limpo));
@@ -185,16 +190,18 @@ window.Luz = (() => {
     // a lanterna paira um pouco à frente da superfície apontada
     sala(luz.xy, lp, ln, c0, k3);
     vec3 L = lp*vec3(.72,.72,1.) - vec3(0,.02,.20*lp.z+.06);
+    vec2 S = vec2(asp,1.);
     vec3 dl = L-pos; float d2 = dot(dl,dl); vec3 Ld = normalize(dl);
     float dt = length((p-luz.xy)*vec2(asp,1.));
-    float cone = sm(.62,.02,dt);
-    float quente = exp(-dt*dt*16.);
+    // o facho deixa rastro: média das posições recentes da mão [11]
+    float cone = 0., quente = 0.;
+    for (int i=0;i<4;i++){ float q=length((p-luz.xy+rastro*float(i)/3.)*S); cone += sm(.62,.02,q)*.25; quente += exp(-q*q*16.)*.25; }
 
     // [6] sombras suaves: marcha até a luz pelo relevo; quanto mais longe
     // está quem bloqueia, mais larga a penumbra
     float h0 = altura(p,1.5), oc = 0.; vec2 rumo = luz.xy-p; float jit = hash(p*911.+fract(t));
-    for (int i=1;i<=14;i++){
-      float s = (float(i)-jit)/14.; vec2 q = p+rumo*min(1.,.16/max(length(rumo),.001))*s;
+    for (int i=1;i<=9;i++){
+      float s = (float(i)-jit)/9.; vec2 q = p+rumo*min(1.,.16/max(length(rumo),.001))*s;
       oc = max(oc, (altura(q,1.+s*3.)-h0-s*.16)*(1.-s*.75)*3.2);
     }
     float vultoS = 0.;
@@ -247,98 +254,49 @@ window.Luz = (() => {
       // o mesmo céu ilumina a cena por cima (é para isso que serve um HDRI)
       c += alb*(ceu>1.5?vec3(.05,.02,.03):vec3(.03,.055,.09))*max(-N.y,0.)*ao;
     }
-    if (any(isnan(c)) || any(isinf(c))) c = vec3(0);   // um pixel inválido contaminaria o rastro inteiro
-    cor = vec4(clamp(c,0.,40.)*aberta, 1.);
-  }`;
 
-  // [9] partículas: poeira que só existe onde a luz alcança
-  const PO_V = `#version 300 es
-  precision highp float;
-  uniform float t, asp, px, tipo, aberta; uniform vec3 luz, corPo; uniform vec2 cam;
-  out float a; out vec3 c;
-  ${SM}
-  float h(float n){ return fract(sin(n*127.1)*43758.5453); }
-  void main(){
-    float i=float(gl_VertexID), z=.35+h(i+.3)*1.3;
-    vec2 p = vec2(h(i), h(i+.7));
-    p += vec2(sin(t*.13*z+i)*.05 + t*.006*(h(i+2.)-.3), t*mix(.008,-.02,tipo)*z + cos(t*.17+i*2.)*.02);
-    p = fract(p + cam*z*.02);
-    float d = length((p-luz.xy)*vec2(asp,1.));
-    float pisca = .55+.45*sin(t*(1.+h(i+5.)*2.)+i);
-    a = (.05 + 1.1*luz.z*sm(.42,.0,d))*pisca*aberta/(.6+z*.7);
-    c = corPo;
-    gl_Position = vec4(p.x*2.-1., 1.-p.y*2., 0, 1);
-    gl_PointSize = px*(1.4+z*z*3.4);
-  }`;
-  const PO_F = `#version 300 es
-  precision mediump float; in float a; in vec3 c; out vec4 cor;
-  ${SM}
-  void main(){ float d=length(gl_PointCoord-.5)*2.; cor=vec4(c*a*sm(1.,.0,d)*.55,0.); }`;
-
-  const AR = `#version 300 es
-  precision highp float;
-  in vec2 uv; out vec4 cor;
-  uniform sampler2D cena, antes;
-  uniform float t, asp, nevoa, mistura, aberta, medo; uniform vec3 luz, corLuz, foco, corFoco; uniform vec2 vel;
-  ${RUIDO}
-  vec2 tx(vec2 p){ return vec2(p.x,1.-p.y); }
-  vec3 le(vec2 p,float l){ return textureLod(cena, tx(clamp(p,.002,.998)), l).rgb; }
-  void main(){
-    // [8] dispersão: a lente separa as cores nas bordas...
-    vec2 r = uv-.5; float q = dot(r,r)*(.010+.016*medo);
-    // [11] ...e o movimento da lanterna borra a leitura na direção dele
-    vec3 c = vec3(0);
-    for(int i=0;i<5;i++){ vec2 o = vel*(float(i)/4.-.5);
-      c += vec3(le(uv+o+r*q,0.).r, le(uv+o,0.).g, le(uv+o-r*q,0.).b); }
-    c /= 5.;
-    // ...e o ar e a gelatina do filme espalham o que é muito claro (halo)
-    vec3 b = max(le(uv,3.)-.55,0.)*.35 + max(le(uv,4.5)-.4,0.)*.4 + max(le(uv,6.)-.25,0.)*.35;
-    c += b*vec3(1.15,.85,.7);
+    // [8] o ar e a gelatina do filme espalham o que é muito claro (halo)
+    vec3 lzh = amb*.8 + corLuz*luz.z*(cone*1.1+quente*.8);
+    c += min(max(foto(p,4.)*lzh-.50,0.)*.26 + max(foto(p,5.5)*lzh-.34,0.)*.26, .30)*vec3(1.15,.85,.7)*(1.-.7*limpo);
 
     // [10] luz volumétrica. a) raios saindo da fonte da cena
-    float jit = hash(uv*731.+fract(t)); vec3 v = vec3(0);
+    vec3 v = vec3(0);
     if (foco.z>0.){
-      vec2 p=uv, d=(foco.xy-uv)/18.; float w=1.;
-      for(int i=0;i<18;i++){ p+=d*(i==0?jit:1.); v += clamp(le(p,2.5)-.16,0.,.7)*w; w*=.93; }
-      float df=length((uv-foco.xy)*vec2(asp,1.));
-      float ch=.82+.18*ruido(vec2(t*3.1,2.));
-      v = (v/18.*1.5*corFoco*exp(-df*2.6) + corFoco*.16*exp(-df*5.5))*foco.z*ch;
+      vec2 q=uv, d=(foco.xy-uv)/10.; float w=1.;
+      for(int i=0;i<10;i++){ q+=d*(i==0?jit:1.); v += clamp(foto(q,3.)*.75-.14,0.,.7)*w; w*=.9; }
+      float df=length((uv-foco.xy)*S);
+      v = (v/10.*.75*corFoco*exp(-df*2.6) + corFoco*.16*exp(-df*5.5))*foco.z*(.82+.18*ruido(vec2(t*3.1,2.)));
     }
     // b) o feixe da lanterna, que sai da mão do visitante
-    vec2 A=vec2(.5+(luz.x-.5)*.25,1.18), S=vec2(asp,1.), ab=(luz.xy-A)*S, ap=(uv-A)*S;
+    vec2 A=vec2(.5+(luz.x-.5)*.25,1.18), ab=(luz.xy-A)*S, ap=(uv-A)*S;
     float h=clamp(dot(ap,ab)/dot(ab,ab),0.,1.15), larg=mix(.02,.25,h);
     float feixe=sm(larg,0.,length(ap-ab*h))*sm(1.15,.8,h)*sm(.15,.95,h);
-    float ne=fbm(uv*vec2(3.*asp,3.)+vec2(t*.05,-t*.03)+fbm(uv*4.-t*.02));
-    v += corLuz*luz.z*feixe*(.02+.20*ne*ne)*1.0;
-    v += corLuz*luz.z*.05*exp(-length((uv-luz.xy)*S)*6.)*(.5+ne);
-    c += v*nevoa*aberta;
-    // névoa rasteira
-    c += vec3(.55,.62,.6)*.035*nevoa*sm(.55,1.,uv.y)*sm(.35,.75,ne)*aberta;
+    float ne=fbm(uv*vec2(3.*asp,3.)+vec2(t*.05,-t*.03));
+    v += corLuz*luz.z*(feixe*(.02+.20*ne*ne) + .05*exp(-length((uv-luz.xy)*S)*6.)*(.5+ne));
+    c += v*nevoa + vec3(.55,.62,.6)*.035*nevoa*sm(.55,1.,uv.y)*sm(.35,.75,ne);
 
-    // [11] acumulação: o quadro anterior ainda não apagou
-    cor = vec4(mix(c, texture(antes, tx(uv)).rgb, mistura), 1.);
-  }`;
+    // [9] partículas: três camadas de poeira que só existem onde a luz alcança
+    if (po>0.){
+      float s=0.;
+      for(int i=0;i<3;i++){
+        float z=float(i); vec2 q=(uv+cam*(z+1.)*.02)*S*(7.+z*5.) + vec2(t*.05*(z-.7)+sin(t*.2+z*2.)*.3, (ceu>0.?-.10:.05)*t*(1.+z*.4)) + z*17.;
+        vec2 id=floor(q); float a1=hash(id), a2=hash(id+7.7);
+        float g=length(fract(q)-.5-vec2(a1-.5,a2-.5)*.7);
+        s += sm(.085-.015*z,0.,g)*step(1.-.42*min(po,1.6),hash(id+3.1))*(.55+.45*sin(t*(1.+a1*2.)+a2*40.));
+      }
+      c += corPo*s*(.03+.55*luz.z*sm(.42,0.,length((uv-luz.xy)*S)));
+    }
 
-  const FILME = `#version 300 es
-  precision highp float;
-  in vec2 uv; out vec4 cor;
-  uniform sampler2D cena; uniform vec3 sombra, ganho; uniform float t, sat, contraste, medo, limpo;
-  ${RUIDO}
-  vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
-  void main(){
-    vec3 c = texture(cena, vec2(uv.x,1.-uv.y)).rgb;
     // [12] correção de cor: exposição → sombras/realces → ACES →
     // saturação → contraste. É ela que une 23 fotos num álbum só.
-    c = c*mix(1.05,.95,limpo)*ganho + sombra;
+    c = max(c,0.)*aberta*mix(1.05,.95,limpo)*ganho + sombra;
     c = mix(aces(c), min(c,1.), limpo);
-    float l = dot(c,LUM);
-    c = mix(vec3(l), c, sat*(1.-.25*medo));
+    c = mix(vec3(dot(c,LUM)), c, sat*(1.-.25*medo));
     c = pow(max(c,0.), vec3(1./2.2));
     c = clamp((c-.5)*contraste+.5, 0., 1.);
-    vec2 r=uv-.5; c *= mix(1.-dot(r,r)*.95, 1., limpo*.85);
-    float g = hash(uv*vec2(917.,653.)+fract(t*7.13)*31.)-.5;
-    c += g*mix(.075,.012,limpo)*(1.-.6*l);
-    cor = vec4(c,1.);
+    c *= mix(1.-dot(re,re)*.95, 1., limpo*.85);
+    c += (hash(uv*vec2(917.,653.)+fract(t*7.13)*31.)-.5)*mix(.075,.012,limpo)*(1.-.6*dot(c,LUM));
+    cor = vec4(c, 1.);
   }`;
 
   // ---- utilidades WebGL ------------------------------------------
@@ -371,16 +329,43 @@ window.Luz = (() => {
 
   // roda cada etapa isolada e conta o que esta máquina aceita (diagnostico.html)
   function diagnostico() {
-    const r = [], gl = document.createElement("canvas").getContext("webgl2");
-    r.push(["WebGL2", !!gl, gl ? "" : "desligado ou sem suporte neste navegador"]);
+    const r = [], c = document.createElement("canvas"); let motivo = "";
+    c.addEventListener("webglcontextcreationerror", (e) => { motivo = e.statusMessage; });
+    const gl = c.getContext("webgl2");
+    r.push(["WebGL2", !!gl, gl ? "" : motivo || "desligado ou sem suporte neste navegador"]);
+    r.push(["sem queda da placa registrada", !recusada(), ""]);
     if (!gl) return r;
     const d = gl.getExtension("WEBGL_debug_renderer_info");
     r.push(["placa de vídeo", true, String(gl.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : gl.RENDERER))]);
-    r.push(["cor em ponto flutuante", !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float")), ""]);
-    [["porta", VERT, PORTA], ["cena", VERT, CENA], ["partículas", PO_V, PO_F], ["ar", VERT, AR], ["filme", VERT, FILME]].forEach(([n, v, f]) => {
+    [["porta", VERT, PORTA], ["cômodos", VERT, CENA]].forEach(([n, v, f]) => {
       try { programa(gl, v, f); r.push(["shader: " + n, true, ""]); } catch (e) { r.push(["shader: " + n, false, String(e.message).slice(0, 400)]); }
     });
     return r;
+  }
+
+  // ---- rede de segurança --------------------------------------
+  const CHAVE = "acasa_luz", VERSAO = "21";                // versão nova = nova chance
+  const recusada = () => { try { return localStorage.getItem(CHAVE) === "simples" + VERSAO; } catch { return false; } };
+  const lembrarRecusa = () => { try { localStorage.setItem(CHAVE, "simples" + VERSAO); } catch {} };
+
+  // a lanterna de quem não tem WebGL: só CSS, sobre a foto comum
+  function lanternaSimples(quadro) {
+    const v = document.createElement("div");
+    v.className = "luz-simples"; v.setAttribute("aria-hidden", "true"); v.innerHTML = "<i></i><b></b>";
+    let na = 0;
+    const por = (x, y) => { v.style.setProperty("--x", x + "%"); v.style.setProperty("--y", y + "%"); };
+    const mover = (e) => { const r = quadro.getBoundingClientRect(); na = Date.now(); por((e.clientX - r.left) / r.width * 100, (e.clientY - r.top) / r.height * 100); };
+    quadro.addEventListener("pointermove", mover); quadro.addEventListener("pointerdown", mover);
+    por(50, 45);
+    return {
+      foto: () => Promise.resolve(),                       // quem troca a imagem é a própria <img>
+      acender() {
+        if (v.parentNode) return;
+        quadro.appendChild(v); quadro.classList.add("com-lanterna");
+        if (!CALMO) setInterval(() => { if (Date.now() - na > 4000 && !document.hidden) { const t = Date.now() / 1000; por(50 + 30 * Math.sin(t * .31), 46 + 17 * Math.sin(t * .47)); } }, 90);
+      },
+      vivo: false
+    };
   }
 
   const CALMO = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -389,48 +374,27 @@ window.Luz = (() => {
   //  montar(quadro) → { foto(nome,url), acender(), falhou }
   // ============================================================
   function montar(quadro, opts = {}) {
-    let gl, tela;
+    if (recusada()) return lanternaSimples(quadro);
+    let gl, tela, pCena;
     try {
       tela = document.createElement("canvas");
-      gl = tela.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "low-power" });
-      if (!gl) return null;
-      // sem ponto flutuante não há HDR: melhor a foto comum que um remendo
-      if (!gl.getExtension("EXT_color_buffer_float") && !gl.getExtension("EXT_color_buffer_half_float")) return null;
-    } catch { return null; }
-
-    let pCena, pPo, pAr, pFilme;
-    try {
-      pCena = programa(gl, VERT, CENA); pPo = programa(gl, PO_V, PO_F);
-      pAr = programa(gl, VERT, AR); pFilme = programa(gl, VERT, FILME);
-    } catch (e) { console.warn("Luz: shader recusado, usando a foto comum.", e); return null; }
+      gl = tela.getContext("webgl2", { alpha: false, antialias: false });
+      if (!gl) return lanternaSimples(quadro);
+      pCena = programa(gl, VERT, CENA);
+    } catch (e) { console.warn("Luz: motor recusado, usando a lanterna simples.", e); return lanternaSimples(quadro); }
 
     tela.className = "luz";
     tela.setAttribute("aria-hidden", "true");            // a <img> continua sendo a versão acessível
     gl.bindVertexArray(gl.createVertexArray());
 
-    let W = 0, H = 0, escala = 1, alvos = [];
-    function alvo(mips) {
-      const tex = gl.createTexture(), fb = gl.createFramebuffer();
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texStorage2D(gl.TEXTURE_2D, mips ? Math.floor(Math.log2(Math.max(W, H))) + 1 : 1, gl.RGBA16F, W, H);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-      return { tex, fb };
-    }
+    let W = 0, H = 0, escala = .7;                        // começa modesto e sobe se a placa der conta
     function medir() {
       const larg = Math.min(quadro.clientWidth * Math.min(devicePixelRatio || 1, 1.75), 960) * escala;
       const w = Math.max(160, Math.round(larg)), h = Math.max(120, Math.round(larg * quadro.clientHeight / Math.max(quadro.clientWidth, 1)));
       if (w === W && h === H) return;
       W = w; H = h; tela.width = W; tela.height = H;
-      alvos.forEach((a) => { gl.deleteTexture(a.tex); gl.deleteFramebuffer(a.fb); });
-      alvos = [alvo(true), alvo(false), alvo(false)];
-      limpo = true;
     }
 
-    let limpo = true;                                     // sem histórico: não misturar com lixo
     let atual = null, proxima = null, troca = 0;
     let aceso = 0, querAceso = false, morto = false, rodando = false, visivel = true;
     const luz = { x: .5, y: .45, tx: .5, ty: .45, na: 0 };
@@ -485,11 +449,15 @@ window.Luz = (() => {
       if (morto || !atual || !visivel || document.hidden) return;
       const dt = Math.min(.05, (agora - ult) / 1000 || .016);
       // a placa não acompanha? menos resolução antes de menos quadros
-      if (ult && ++amostras > 20 && amostras < 200) {
-        if (agora - ult > 40) lentos++;
-        if (amostras % 45 === 0) { if (lentos > 22 && escala > .45) { escala *= .72; medir(); } lentos = 0; }
+      if (ult && ++amostras > 20 && amostras < 400) {
+        if (agora - ult > 30) lentos++;
+        if (amostras % 45 === 0) {
+          if (lentos > 15 && escala > .4) { escala *= .72; amostras = Math.max(amostras, 200); medir(); }
+          else if (lentos < 3 && escala < 1 && amostras < 200) { escala = Math.min(1, escala + .15); medir(); }
+          lentos = 0;
+        }
       }
-      ult = agora; t += CALMO ? 0 : dt;
+      ult = agora; t += CALMO ? dt * .5 : dt;
       const mexendo = luz.na > 0; luz.na -= dt;
       if (!mexendo && !CALMO) { luz.tx = .5 + .30 * Math.sin(t * .31); luz.ty = .46 + .17 * Math.sin(t * .47 + 1); }
       const k = 1 - Math.pow(mexendo ? .0008 : .2, dt), ax = luz.x, ay = luz.y;
@@ -507,43 +475,26 @@ window.Luz = (() => {
       const g = (c) => Array.isArray(ra[c]) ? mix3(ra[c], rb[c], m) : lerp(ra[c], rb[c], m);
       const medo = opts.medo ? opts.medo() : 0;
       // tremulação lenta e rasa de propósito: nada de estroboscópio
-      const forca = (1.15 + .10 * Math.sin(t * 5.1) * Math.sin(t * 2.3) - .12 * medo) * aceso * g("forca");
+      const forca = (1.15 + (CALMO ? 0 : .10) * Math.sin(t * 5.1) * Math.sin(t * 2.3) - .12 * medo) * aceso * g("forca");
       const asp = W / H, luzU = [luz.x, luz.y, forca], cam = [camx, camy], corLuz = g("corLuz");
 
-      gl.viewport(0, 0, W, H); gl.disable(gl.BLEND);
+      gl.viewport(0, 0, W, H);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, A.tex);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, B.tex);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, alvos[0].fb);
+      const perto = m < .5 ? ra : rb;
+      // o rastro é a distância que a luz percorreu em ~4 quadros
+      const rastro = CALMO ? [0, 0] : [vx * 4, vy * 4].map((n) => Math.max(-.25, Math.min(.25, n)));
       pCena.usar({ fA: 0, fB: 1, corteA: ra.corte, corteB: rb.corte, cxA: ra.caixa, cxB: rb.caixa, troca: m, t, asp,
-        relevo: m < .5 ? ra.relevo : rb.relevo, molhado: g("molhado"), ceu: m < .5 ? ra.ceu : rb.ceu, vulto: CALMO ? 0 : g("vulto"),
-        amb: g("amb"), aberta: aceso, limpo: g("limpo"), luz: luzU, corLuz, cam });
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-      const po = g("po");
-      if (po > 0 && !CALMO) {
-        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-        pPo.usar({ t, asp, px: W / 640, tipo: ra.ceu ? 1 : 0, aberta: aceso, luz: luzU, corPo: g("corPo"), cam });
-        gl.drawArrays(gl.POINTS, 0, Math.round(110 * po));
-        gl.disable(gl.BLEND);
-      }
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, alvos[0].tex); gl.generateMipmap(gl.TEXTURE_2D);
-      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, alvos[1].tex);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, alvos[2].fb);
-      const v = Math.min(1, Math.hypot(vx, vy) * 30);
-      pAr.usar({ cena: 0, antes: 1, t, asp, nevoa: g("nevoa"), mistura: limpo || CALMO ? 0 : .28 + .34 * v, aberta: aceso, medo,
-        luz: luzU, corLuz, foco: g("foco"), corFoco: g("corFoco"), vel: CALMO ? [0, 0] : [vx * .35, vy * .35] });
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      limpo = false;
-      [alvos[1], alvos[2]] = [alvos[2], alvos[1]];
-
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, alvos[1].tex);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      pFilme.usar({ cena: 0, sombra: g("sombra"), ganho: g("ganho"), t, sat: g("sat"), contraste: g("contraste"), medo, limpo: g("limpo") });
+        relevo: perto.relevo, ceu: perto.ceu, molhado: g("molhado"), vulto: g("vulto"), amb: g("amb"), aberta: aceso, limpo: g("limpo"),
+        nevoa: g("nevoa"), po: g("po"), medo, sat: g("sat"), contraste: g("contraste"), luz: luzU, corLuz, foco: g("foco"),
+        corFoco: g("corFoco"), corPo: g("corPo"), sombra: g("sombra"), ganho: g("ganho"), cam: CALMO ? [0, 0] : cam, rastro });
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       if (!tela.parentNode) { quadro.insertBefore(tela, quadro.firstChild); quadro.classList.add("com-luz"); }
-      // com "reduzir movimento" só redesenha quando algo muda
-      if (!CALMO || proxima || Math.hypot(luz.tx - luz.x, luz.ty - luz.y) > .002) acordar();
+      // "reduzir movimento" (Windows: efeitos de animação desligados) tira tremor,
+      // paralaxe, rastro e a lanterna que vaga sozinha. Poeira lenta e luz ficam:
+      // cortar tudo fazia o jogo parecer quebrado para quem nem sabe que a opção existe
+      acordar();
     }
     function acordar() {
       if (rodando || morto || !atual || !visivel || !querAceso || document.hidden) return;
@@ -555,20 +506,30 @@ window.Luz = (() => {
     window.addEventListener("resize", () => { if (!morto) { medir(); acordar(); } });
     // celular tomou a GPU de volta: devolve a foto comum, sem tela preta
     tela.addEventListener("webglcontextlost", desistir);
-    function desistir() { morto = true; tela.remove(); quadro.classList.remove("com-luz"); if (opts.aoFalhar) opts.aoFalhar(); }
+    let reserva = null;
+    function desistir(e) {
+      if (morto) return;
+      morto = true; tela.remove(); quadro.classList.remove("com-luz");
+      // placa caiu: não insistir nos próximos cômodos, senão o navegador bloqueia
+      // os gráficos do site inteiro (foi o que apagou a casa numa GTX 650 Ti)
+      if (e && e.type === "webglcontextlost") lembrarRecusa();
+      reserva = lanternaSimples(quadro);
+      if (querAceso) reserva.acender();
+    }
 
     return {
       // primeira chamada define a cena; as seguintes dissolvem até a nova
       foto(nome, url) {
+        if (morto) return Promise.resolve();
         return carregar(nome, url).then((f) => {
           if (morto) return;
           medir();
           if (!atual || !querAceso) { atual = f; proxima = null; troca = 0; }
           else if (f !== atual) { if (proxima) atual = proxima; proxima = f; troca = 0; }
           acordar();
-        }).catch((e) => { if (!atual) desistir(); throw e; });
+        }).catch((e) => { if (!atual) desistir(); });
       },
-      acender() { querAceso = true; ult = 0; acordar(); },
+      acender() { querAceso = true; ult = 0; if (reserva) reserva.acender(); acordar(); },
       get vivo() { return !morto && !!tela.parentNode; }
     };
   }
@@ -615,6 +576,7 @@ window.Luz = (() => {
     cor=vec4(c+(hash(uv*vec2(733.,911.)+fract(t))-.5)*.035,1.);
   }`;
   function porta(folha) {
+    if (recusada()) return null;
     try {
       const tela = document.createElement("canvas"), gl = tela.getContext("webgl2", { alpha: false, antialias: false });
       if (!gl) return null;
@@ -641,7 +603,7 @@ window.Luz = (() => {
       tela.addEventListener("webglcontextlost", () => { viva = false; tela.remove(); folha.classList.remove("com-luz"); });
       return {
         fresta(v) { fresta = v; },
-        fim() { viva = false; window.removeEventListener("pointermove", mover); const x = gl.getExtension("WEBGL_lose_context"); if (x) x.loseContext(); }
+        fim() { viva = false; window.removeEventListener("pointermove", mover); }
       };
     } catch (e) { console.warn("Luz: porta comum.", e); return null; }
   }

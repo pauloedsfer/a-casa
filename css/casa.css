@@ -260,6 +260,13 @@ body.sotao::after{ background:radial-gradient(ellipse at center, rgba(0,0,0,0) 4
 .foto .luz{ position:absolute; inset:0; width:100%; height:100%; display:block; z-index:1; }
 .foto .quadro.com-luz{ touch-action:pan-y; cursor:none; }
 .foto .quadro.com-luz::before, .foto .quadro.com-luz::after{ display:none; }
+/* lanterna de reserva, sem WebGL: escuridão com um furo de luz que segue a mão */
+.luz-simples{ position:absolute; inset:0; z-index:1; pointer-events:none; --x:50%; --y:45%; }
+.luz-simples i, .luz-simples b{ position:absolute; inset:0; }
+.luz-simples i{ background:radial-gradient(circle at var(--x) var(--y), rgba(0,0,0,0) 0, rgba(0,0,0,.12) 18%, rgba(2,3,2,.80) 62%); }
+.luz-simples b{ mix-blend-mode:color-dodge; background:radial-gradient(circle at var(--x) var(--y), rgba(255,205,140,.50), rgba(255,180,100,.16) 24%, rgba(0,0,0,0) 46%); }
+.foto .quadro.com-lanterna{ touch-action:pan-y; cursor:none; }
+.foto .quadro.com-lanterna img{ filter:sepia(.35) saturate(.7) contrast(1.12) brightness(1); }
 .foto:focus-visible, .comodo:focus-visible{ outline:2px solid var(--accent); outline-offset:3px; }
 .dica-luz{ position:absolute; left:0; right:0; bottom:12px; z-index:2; text-align:center; font-size:12px; letter-spacing:2px; color:#f2e6cf; text-shadow:0 0 6px #000, 0 0 2px #000; pointer-events:none; animation:dica 6s ease 1.2s both; }
 .dica-luz[hidden]{ display:none; }

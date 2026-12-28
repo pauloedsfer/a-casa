@@ -9,11 +9,11 @@
   const overlay = document.getElementById("porta-overlay");
   if (!overlay) return;
 
-  // quem volta de um cômodo já está DENTRO: bater de novo a cada volta
-  // (eram ~10 vezes por partida) matava o ritmo. Aba nova = porta fechada.
+  // quem volta de um cômodo já está DENTRO: não precisa bater de novo, mas a
+  // porta aparece e se abre sozinha. (Antes ela era removida aqui, e como o
+  // HTML já a tinha desenhado, o que se via era só uma piscada.)
   let dentro = false;
   try { dentro = sessionStorage.getItem("acasa_dentro") === "1"; } catch {}
-  if (dentro) { overlay.remove(); return; }
 
   const folha = document.getElementById("porta-folha");
   const luz = document.getElementById("porta-luz");
@@ -43,12 +43,22 @@
     else abrir();
   });
 
+  if (dentro) {
+    legenda.textContent = "";
+    if (madeira) madeira.fresta(1.2);
+    // dois quadros para a madeira existir na tela antes de girar
+    setTimeout(abrir, 420);
+  }
+  // botão "voltar" do navegador pode restaurar a página congelada no meio do giro
+  window.addEventListener("pageshow", (e) => { if (e.persisted) overlay.remove(); });
+
   function abrir() {
+    if (abrindo) return;
     abrindo = true;
     legenda.textContent = "";
     folha.classList.remove("treme");
     luz.style.opacity = "1";
-    Casa.audio.batida(58, 1.4, 0.42);        // baque grave: a porta cede
+    if (Casa.audio.iniciado || !dentro) Casa.audio.batida(58, 1.4, 0.42);        // baque grave: a porta cede
     overlay.classList.add("abrindo");        // fase 1: a porta gira (1.15s)
     setTimeout(() => overlay.classList.add("saindo"), 750);   // fase 2: o fade já entra enquanto ela gira
     setTimeout(() => {                        // fase 3: some e entra na casa
