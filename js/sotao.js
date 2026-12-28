@@ -56,6 +56,20 @@
     setTimeout(() => { input.classList.remove("erro"); input.value = ""; }, 700);
   }
 
+  // sistema já desligado: o terminal não pode voltar a pedir senha
+  $("#dias").textContent = Casa.diasDesde98().toLocaleString("pt-BR");
+  if (Estado.flag("presenca_livre")) {
+    $("#area-senha").remove(); $("#dica-senha").remove();
+    document.querySelectorAll(".fio").forEach((f) => f.classList.remove("vivo"));
+    crt.textContent = "> sistema encerrado.\n\n> não há energia neste terminal.\n> então quem está escrevendo?";
+    crt.style.color = "#e23b3b";
+    // o cômodo inteiro concorda: nada mais aqui funciona
+    document.querySelector(".sub").textContent = "poeira, fiação, e um silêncio que não existia antes.";
+    document.querySelectorAll("p").forEach((p) => {
+      if (p.textContent.includes("tudo isso está funcionando")) p.textContent = p.textContent.replace("estalam sozinhos", "pararam no meio do estalo").replace("tudo isso está funcionando. há décadas. sem ninguém.", "nada disso funciona mais. foi você quem desligou.");
+    });
+  }
+
   const LOGS = [
     { t: "> acesso concedido. bem-vindo de volta, sr. a.", d: 500 },
     { t: "", d: 300 },

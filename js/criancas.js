@@ -23,7 +23,7 @@
   let loop = null;
 
   Comodo.iniciar({
-    id: "criancas", som: false, selos: false, audio: true, medo: 0.35, aplicarMedo: false,
+    id: "criancas", selos: false, audio: true, medo: 0.35, aplicarMedo: false,
     intro: "o quarto das crianças. os brinquedos param de se mexer no instante em que você olha.",
     introRevisita: "você voltou. elas gostam quando você volta.",
     jaFez: () => Estado.flag("lore_criancas"),

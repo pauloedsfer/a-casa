@@ -48,9 +48,6 @@ window.Comodo = {
   renderSelos() {
     const el = document.querySelector("#selos");
     if (!el) return;
-    const g = ["✦", "✧", "❖", "◈"];
-    el.innerHTML =
-      g.map((x, i) => `<span class="selo${Estado.totalSelos() > i ? " tem" : ""}">${x}</span>`).join("") +
-      `<span class="legenda">selos: ${Estado.totalSelos()} de ${Estado.TOTAL_SELOS}</span>`;
+    el.innerHTML = Casa.selosHTML();
   }
 };

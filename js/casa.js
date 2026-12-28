@@ -42,6 +42,8 @@ window.Casa = (() => {
     iniciado: false, mudo: false, medoAtual: 0, coracao: null,
 
     iniciar() {
+      // criado fora de um gesto, o contexto nasce suspenso (Safari não o acorda sozinho)
+      if (this.ctx && this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
       if (this.iniciado || this.mudo) return;
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -81,7 +83,9 @@ window.Casa = (() => {
     reagir(m) {
       this.medoAtual = m;
       if (!this.iniciado) return;
-      const t = this.ctx.currentTime, r = (n, v) => n.linearRampToValueAtTime(v, t + 0.5);
+      const t = this.ctx.currentTime;
+      // ancora no valor atual: sem isso a rampa parte do último evento e o som salta
+      const r = (n, v) => { n.cancelScheduledValues(t); n.setValueAtTime(n.value, t); n.linearRampToValueAtTime(v, t + 0.5); };
       r(this.drone[2].g.gain, 0.05 + m * 0.14);
       r(this.drone[1].o.frequency, 55.4 + m * 2.6);
       r(this.filtro.frequency, 220 + m * 950);
@@ -123,7 +127,10 @@ window.Casa = (() => {
 
     alternar() {
       this.mudo = !this.mudo;
-      if (this.mudo && this.master) this.master.gain.linearRampToValueAtTime(0.0001, this.ctx.currentTime + 0.3);
+      if (this.mudo && this.master) {
+        const g = this.master.gain, t = this.ctx.currentTime;
+        g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0.0001, t + 0.3);
+      }
       else if (this.master) this.reagir(this.medoAtual);
       return this.mudo;
     }
@@ -172,8 +179,13 @@ window.Casa = (() => {
   }
 
   // ---- helpers de página --------------------------------------
+  // "sem som" vale para a casa toda: cada cômodo é uma página nova
+  const lembrarMudo = (m) => { try { sessionStorage.setItem("acasa_mudo", m ? "1" : ""); } catch {} };
+  try { AUDIO.mudo = sessionStorage.getItem("acasa_mudo") === "1"; } catch {}
+
   function configurarSom(botao) {
     if (!botao) return;
+    if (AUDIO.mudo) { botao.classList.add("mudo"); botao.innerHTML = "&#128263;"; }
     botao.addEventListener("click", (e) => {
       e.stopPropagation();
       if (!AUDIO.iniciado && !AUDIO.mudo) {
@@ -181,11 +193,22 @@ window.Casa = (() => {
         AUDIO.reagir(Math.max(nivelMedo, 0.05));
       } else {
         const mudo = AUDIO.alternar();
+        lembrarMudo(mudo);
+        if (!mudo && !AUDIO.iniciado) { AUDIO.iniciar(); AUDIO.reagir(Math.max(nivelMedo, 0.05)); }
         botao.classList.toggle("mudo", mudo);
         botao.innerHTML = mudo ? "&#128263;" : "&#9834;";
       }
     });
   }
+
+  // cada selo acende o SEU glifo, não "o próximo da fila"
+  const SELOS = [["sala", "✦"], ["quarto", "✧"], ["cozinha", "❖"], ["corredor", "◈"]];
+  const selosHTML = () => SELOS.map(([id, g]) => `<span class="selo${Estado.temSelo(id) ? " tem" : ""}">${g}</span>`).join("") +
+    `<span class="legenda">selos: ${Estado.totalSelos()} de ${Estado.TOTAL_SELOS}</span>`;
+
+  // tempo real desde 1998: o texto não envelhece errado
+  const anosDesde98 = () => new Date().getFullYear() - 1998;
+  const diasDesde98 = () => Math.floor((Date.now() - new Date(1998, 0, 1)) / 864e5);
 
   function configurarTituloAba(condicao) {
     const orig = document.title;
@@ -204,6 +227,6 @@ window.Casa = (() => {
     getMedo: () => nivelMedo,
     digitandoAgora: () => digitando,
     hora, periodo, navegador, escapar,
-    configurarSom, configurarTituloAba
+    configurarSom, configurarTituloAba, selosHTML, anosDesde98, diasDesde98
   };
 })();

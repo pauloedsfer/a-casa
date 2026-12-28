@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>sótão</title>
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../css/casa.css?v=18">
+<link rel="stylesheet" href="../css/casa.css?v=19">
 </head>
 <body class="sotao">
+  <button id="som" class="som" aria-label="ligar ou desligar som" title="som">&#9834;</button>
   <div class="tela">
-    <button id="som" class="som" aria-label="ligar ou desligar som" title="som">&#9834;</button>
     <h1>sótão</h1>
     <p class="sub">poeira, fiação, e um zumbido que nunca parou.</p>
     <div class="presenca"><span id="voz-texto"></span><span class="cursor">▊</span></div>
@@ -30,7 +30,7 @@
       <h2>o computador</h2>
       <div class="crt">
         <div class="linha" id="tela-crt"><span class="prompt">CASA-1998 v0.4 · terminal local
-sistema ativo há 10.247 dias
+sistema ativo há <span id="dias">10.247</span> dias
 </span>autenticação necessária ▊</div>
         <div class="crt-senha" id="area-senha">
           <input id="senha" type="text" maxlength="4" placeholder="••••" autocomplete="off" inputmode="numeric">
@@ -46,10 +46,11 @@ sistema ativo há 10.247 dias
 
   <div class="poeira" id="poeira"></div>
 
-  <script src="../js/estado.js?v=18"></script>
-  <script src="../js/casa.js?v=18"></script>
-  <script src="../js/comodo.js?v=18"></script>
-  <script src="../js/foto.js?v=18"></script>
-  <script src="../js/sotao.js?v=18"></script>
+  <script src="../js/estado.js?v=19"></script>
+  <script src="../js/casa.js?v=19"></script>
+  <script src="../js/comodo.js?v=19"></script>
+  <script src="../js/luz.js?v=19"></script>
+  <script src="../js/foto.js?v=19"></script>
+  <script src="../js/sotao.js?v=19"></script>
 </body>
 </html>

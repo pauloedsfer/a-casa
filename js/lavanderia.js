@@ -45,15 +45,15 @@
   let corrompido = false;
   let abertos = 0;
 
-  function corromper() {
+  function corromper(revisita) {
     if (!corrompido) {
       corrompido = true;
       document.body.classList.add("corrompida");
       $("#lav-intro").textContent = "algo aqui nunca terminou de lavar.";
-      Casa.audio.iniciar();
-      Casa.audio.reagir(0.55);
+      if (!revisita) { Casa.audio.iniciar(); Casa.audio.reagir(0.55); }
+      else document.addEventListener("click", () => { Casa.audio.iniciar(); Casa.audio.reagir(0.55); }, { once: true });
       Casa.configurarTituloAba(() => true);
-      setTimeout(() => Casa.falar("você achou o cheiro que a casa escondia atrás do cloro.", { vermelho: true }), 400);
+      setTimeout(() => Casa.falar(revisita ? "ela lavou tudo de novo enquanto você esteve fora. não adiantou." : "você achou o cheiro que a casa escondia atrás do cloro.", { vermelho: true }), 400);
     }
     // espalha algumas manchas a cada abertura
     const m = $("#manchas");
@@ -105,6 +105,12 @@
         "<div class=\"item\">o quarto das crianças destrancou — está no mapa do saguão.</div>";
       box.appendChild(fim);
     }, 1600);
+  }
+
+  // quem já descobriu não reencontra o site limpo: sangue não sai na segunda visita
+  if (Estado.flag("lore_familia")) {
+    corromper(true);
+    ["lavar", "secar"].forEach((q) => { $("#" + q).classList.add("aberto"); $("#estado-" + q).textContent = achados[q].estado; });
   }
 
   $("#lavar").addEventListener("click", (e) => { e.stopPropagation(); abrir("lavar"); });

@@ -99,7 +99,8 @@
     let dica = trancado ? c.dica : (c.hub ? "você está aqui" : (c.fora ? "do lado de fora" : ""));
     if (st === "breve" && dica) dica += " · em breve";
     if (dica) inner += `<text class="cq-dica" x="${cx}" y="${r.y + r.h - 7}">${dica}</text>`;
-    return `<g class="${cls}" data-id="${c.id}">${inner}</g>`;
+    const rotulo = `${c.nome}${trancado ? " (trancado: " + c.dica + ")" : ""}`;
+    return `<g class="${cls}" data-id="${c.id}"${c.url ? ` role="link" tabindex="0" aria-label="${rotulo}"` : ""}>${inner}</g>`;
   }
 
   function molduraSVG() {
@@ -132,7 +133,7 @@
   ];
 
   function desenharPlanta(comodos, plantaEl, vb, moldura) {
-    const p = [`<svg viewBox="${vb}" class="planta-svg" role="img" aria-label="planta da casa vista de cima">`];
+    const p = [`<svg viewBox="${vb}" class="planta-svg" role="group" aria-label="planta da casa vista de cima">`];
     p.push(moldura);
     comodos.forEach((c) => p.push(comodoSVG(c, c.estado())));
     p.push("</svg>");
@@ -141,6 +142,7 @@
       const g = plantaEl.querySelector(`[data-id="${c.id}"]`);
       if (!g) return;
       const st = c.estado();
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter") g.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
       g.addEventListener("click", (e) => {
         e.stopPropagation();
         if (st === "aceso" && c.url) window.location.href = c.url;
@@ -165,15 +167,7 @@
     setTimeout(() => node.classList.remove("novo"), 3200);
   }
 
-  function renderizarSelos() {
-    const glifos = ["✦", "✧", "❖", "◈"];
-    el.selos.innerHTML =
-      glifos.map((g, i) => {
-        const tem = Estado.totalSelos() > i;   // acende da esquerda conforme o total
-        return `<span class="selo${tem ? " tem" : ""}">${g}</span>`;
-      }).join("") +
-      `<span class="legenda">selos: ${Estado.totalSelos()} de ${Estado.TOTAL_SELOS}</span>`;
-  }
+  function renderizarSelos() { el.selos.innerHTML = Casa.selosHTML(); }
 
   // ============================================================
   //  ROTEIRO — o que a casa diz em cada clique
@@ -230,6 +224,9 @@
   const BUSSOLA = {
     ativo: false, ocupado: false,
 
+    // quem já a encontrou não a perde ao voltar de um cômodo
+    retomar() { this.ativo = true; S.finalizado = true; el.oraculo.hidden = false; },
+
     abrir() {
       if (this.ativo) return;
       this.ativo = true;
@@ -243,7 +240,7 @@
     // a próxima dica enigmática, na ordem lógica do progresso
     proximaDica() {
       const n = Estado.nome || "você";
-      if (!Estado.visitou("sala")) return "a sala de estar. entre. tem um retrato ali que passou vinte e sete anos esperando alguém com o seu rosto.";
+      if (!Estado.visitou("sala")) return `a sala de estar. entre. tem um retrato ali que passou ${Casa.anosDesde98()} anos esperando alguém com o seu rosto.`;
       if (!Estado.temSelo("sala")) return "o retrato do meio. raspe a tinta com o dedo. você vai querer saber o que tem embaixo — todos querem, e é sempre tarde.";
       if (!Estado.flag("livro_assinado")) return "assine o livro. me dê seu nome. eu prometo cuidar bem dele — melhor do que você cuidou.";
       if (!Estado.temSelo("quarto")) return `o diário no quarto, ${n}. vire até o fim. a letra piora porque a mão piorava.`;
@@ -331,8 +328,22 @@
     renderizarSelos();
     aplicarMedo();
 
+    const jaTemBussola = !!Estado.flag("oraculo_completo");
+    if (jaTemBussola) BUSSOLA.retomar();
+    // a varanda conta que a vela apagou; aqui dentro ela tem que estar apagada
+    if (Estado.flag("presenca_livre") && Estado.flag("vela_pista")) el.vela.classList.add("apagada");
+
     function comecar() {
-      if (S.voltou) {
+      if (jaTemBussola) {
+        // de volta de um cômodo: a presença comenta, não recomeça o susto do zero
+        const n = Estado.totalSelos(), quem = Estado.nome || "você";
+        S.medo = Math.min(0.34, 0.08 + n * 0.06); aplicarMedo();
+        falar(Estado.flag("final_visto") ? `ainda aqui, ${quem}? a porta da frente nunca esteve trancada. pense nisso.`
+          : Estado.flag("presenca_livre") ? "está sentindo? sem a máquina, a casa ficou quieta. agora sou só eu respirando."
+          : n >= 4 ? `quatro marcas, ${quem}. a casa abriu o andar de cima só pra você.`
+          : n > 0 ? `você saiu do cômodo com uma coisa a mais. ${n === 1 ? "uma marca" : n + " marcas"}. eu também fiquei com uma sua.`
+          : "o saguão. todo caminho aqui dentro volta pra mim.", { vermelho: n > 0 });
+      } else if (S.voltou) {
         el.body.classList.add("assombrado");
         S.medo = 0.2; aplicarMedo();
         const quem = Estado.nome ? `, ${Estado.nome}` : "";
@@ -344,7 +355,7 @@
     if (document.getElementById("porta-overlay")) {
       window.addEventListener("casa:entrou", () => setTimeout(comecar, 500), { once: true });
     } else {
-      setTimeout(comecar, 800);
+      setTimeout(comecar, 500);
     }
 
     el.perguntar.addEventListener("click", (e) => { e.stopPropagation(); BUSSOLA.pedir(); });
@@ -383,7 +394,7 @@
 
     document.addEventListener("click", (e) => {
       if (e.target === el.nome) return;
-      if (e.target.closest("#planta")) return;   // clicar na planta navega, não alimenta
+      if (e.target.closest(".planta, .foto, a, input")) return;   // clicar na planta navega, não alimenta
       aoClicar();
     });
 

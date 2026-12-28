@@ -26,12 +26,7 @@
   function gesto() { if (entrou) return; entrou = true; Casa.audio.iniciar(); Casa.medo(0.4); }
   document.addEventListener("click", gesto);
 
-  function renderSelos() {
-    const glifos = ["✦", "✧", "❖", "◈"];
-    $("#selos").innerHTML =
-      glifos.map((g, i) => `<span class="selo${Estado.totalSelos() > i ? " tem" : ""}">${g}</span>`).join("") +
-      `<span class="legenda">selos: ${Estado.totalSelos()} de ${Estado.TOTAL_SELOS}</span>`;
-  }
+  function renderSelos() { $("#selos").innerHTML = Casa.selosHTML(); }
   renderSelos();
 
   const entradas = [

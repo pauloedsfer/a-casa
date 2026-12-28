@@ -40,6 +40,11 @@ window.Estado = (() => {
 
     flag(k, v) { if (v === undefined) return d.flags[k]; d.flags[k] = v; salvar(); },
 
-    reset() { d = padrao(); salvar(); }
+    // "esquecer" inclui as chaves da primeira versão — senão o nome antigo
+    // voltava pela migração lá em cima, e a casa não esquecia nada
+    reset() {
+      d = padrao(); salvar();
+      try { ["casa_nome", "casa_visitas"].forEach((k) => localStorage.removeItem(k)); sessionStorage.removeItem("acasa_dentro"); } catch {}
+    }
   };
 })();

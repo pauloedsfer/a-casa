@@ -22,10 +22,11 @@ body{
   line-height: 1.55;
   overflow-x: hidden;
   cursor: crosshair;
-  animation: tremor calc(0.9s - (var(--medo) * 0.75s)) infinite;
-  animation-play-state: paused;
 }
-body.assombrado{ animation-play-state: running; }
+/* o tremor mora na .tela, não no body: transform no body vira a referência de
+   tudo que é position:fixed — era isso que jogava o aviso de "esquecer" pra
+   fora da tela e fazia a vinheta sumir ao rolar */
+body.assombrado .tela{ animation: tremor calc(0.9s - (var(--medo) * 0.75s)) infinite; }
 
 body::before{
   content:""; position: fixed; inset:0; pointer-events:none; z-index: 9998;
@@ -167,7 +168,8 @@ a.rodape{ color: var(--fg-dim); font-size:11px; text-decoration:none; }
 .nav{ text-align:center; margin-top:16px; }
 
 /* ---- varanda: "fora da casa", paleta mais clara e menos densa ---- */
-body.varanda{ --fg:#d3e0ea; --fg-dim:#8397a6; --bg:#161e26; --accent:#a7c8e0; cursor:default; animation:none; }
+body.varanda{ --fg:#d3e0ea; --fg-dim:#8397a6; --bg:#161e26; --accent:#a7c8e0; cursor:default; }
+body.varanda.assombrado .tela{ animation:none; }
 body.varanda::before{ opacity:.12; }
 body.varanda::after{ background: radial-gradient(ellipse at center, rgba(0,0,0,0) 68%, rgba(10,16,22,0.45) 100%); animation:none; }
 body.varanda .presenca{ background:rgba(20,30,40,0.45); font-style:italic; }
@@ -246,13 +248,23 @@ body.sotao::after{ background:radial-gradient(ellipse at center, rgba(0,0,0,0) 4
 .grao{ position:absolute; width:2px; height:2px; background:rgba(230,215,180,.5); border-radius:50%; animation:cair linear infinite; }
 
 /* ---- fotografia do cômodo: um artefato achado na casa ---- */
-.foto{ position:relative; max-width:420px; margin:0 auto 4px; background:#0c0c0c; padding:10px 10px 34px; border:1px solid rgba(255,255,255,.09);
+.foto{ position:relative; max-width:560px; margin:0 auto 4px; background:#0c0c0c; padding:10px 10px 34px; border:1px solid rgba(255,255,255,.09);
   box-shadow:0 8px 26px rgba(0,0,0,.75), inset 0 0 0 1px rgba(255,255,255,.03); cursor:pointer; }
 .foto .quadro{ position:relative; aspect-ratio:4/3; overflow:hidden; background:#070707; }
 .foto img{ width:100%; height:100%; object-fit:cover; display:block;
   filter:sepia(.32) saturate(.62) contrast(1.06) brightness(.72);
   transition:filter 1.1s ease, opacity .9s ease; }
 .foto .legenda-foto{ position:absolute; left:0; right:0; bottom:9px; text-align:center; font-size:11px; letter-spacing:1px; color:var(--fg-dim); font-style:italic; }
+
+/* a luz viva (js/luz.js) cobre a <img>; grão e vinheta passam a ser do shader */
+.foto .luz{ position:absolute; inset:0; width:100%; height:100%; display:block; z-index:1; }
+.foto .quadro.com-luz{ touch-action:pan-y; cursor:none; }
+.foto .quadro.com-luz::before, .foto .quadro.com-luz::after{ display:none; }
+.foto:focus-visible, .comodo:focus-visible{ outline:2px solid var(--accent); outline-offset:3px; }
+.dica-luz{ position:absolute; left:0; right:0; bottom:12px; z-index:2; text-align:center; font-size:12px; letter-spacing:2px; color:#f2e6cf; text-shadow:0 0 6px #000, 0 0 2px #000; pointer-events:none; animation:dica 6s ease 1.2s both; }
+.dica-luz[hidden]{ display:none; }
+.dica-luz.some{ display:none; }
+@keyframes dica{ 0%{opacity:0} 15%,75%{opacity:.9} 100%{opacity:0} }
 
 /* estado velado: a foto existe, mas está coberta */
 .foto .veu{ position:absolute; inset:0; z-index:2; display:flex; align-items:center; justify-content:center; text-align:center; padding:14px;
@@ -279,7 +291,7 @@ body.sotao::after{ background:radial-gradient(ellipse at center, rgba(0,0,0,0) 4
 /* ---- tela de abertura: bata para entrar ---- */
 #porta-overlay{ position:fixed; inset:0; z-index:99999; background:#050301; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:26px; cursor:pointer; perspective:1100px; transition:opacity .7s ease; }
 #porta-overlay.saindo{ opacity:0; pointer-events:none; }
-.porta-cena{ position:relative; width:210px; height:350px; transform-style:preserve-3d; }
+.porta-cena{ position:relative; width:min(270px,70vw); aspect-ratio:3/5; transform-style:preserve-3d; }
 .porta-luz{ position:absolute; inset:-30px; background:radial-gradient(ellipse at center, rgba(255,210,140,0.9), rgba(255,180,90,0) 70%); opacity:0; transition:opacity .35s; }
 .porta-folha{ position:absolute; inset:0; background:linear-gradient(150deg,#3a2a1a,#180f07); border:6px solid #241811; border-radius:10px 10px 2px 2px; box-shadow: inset 0 0 0 6px rgba(0,0,0,0.35), inset 0 0 50px rgba(0,0,0,0.7); transform-origin:left center; transition:transform 1.15s cubic-bezier(.4,0,.2,1); backface-visibility:hidden; }
 #porta-overlay.abrindo .porta-folha{ transform:rotateY(-96deg); }
@@ -287,6 +299,11 @@ body.sotao::after{ background:radial-gradient(ellipse at center, rgba(0,0,0,0) 4
 .porta-folha::before{ top:28px; }
 .porta-folha::after{ bottom:28px; }
 .aldrabao{ position:absolute; top:50%; right:20px; transform:translateY(-50%); width:22px; height:22px; border-radius:50%; background:radial-gradient(circle at 38% 34%, #d8b06e, #5a4018); border:2px solid #2a1d0e; box-shadow:0 2px 5px rgba(0,0,0,0.8), inset 0 1px 2px rgba(255,255,255,0.3); }
+.porta-madeira{ position:absolute; inset:0; width:100%; height:100%; display:block; }
+.porta-folha.com-luz{ border-color:#120b06; overflow:hidden; box-shadow:0 0 60px rgba(0,0,0,.9); }
+.porta-folha.com-luz::before, .porta-folha.com-luz::after, .porta-folha.com-luz .aldrabao{ display:none; }
+#porta-overlay:focus{ outline:none; }
+#porta-overlay:focus-visible .porta-legenda{ text-decoration:underline; }
 .porta-folha.treme{ animation:bate .26s; }
 .porta-legenda{ color:#d8c4a0; font-size:14px; letter-spacing:2px; text-shadow:0 0 8px rgba(216,196,160,0.5); animation:pisca 1.4s steps(1) infinite; text-align:center; padding:0 20px; }
 @keyframes bate{ 0%,100%{transform:translate(0,0)} 20%{transform:translate(-5px,2px)} 40%{transform:translate(5px,-2px)} 60%{transform:translate(-3px,1px)} 80%{transform:translate(3px,-1px)} }
@@ -299,7 +316,7 @@ body.sotao::after{ background:radial-gradient(ellipse at center, rgba(0,0,0,0) 4
 @keyframes flicker{ 0%,97%,100%{ opacity: 1; } 98%{ opacity: 0.82; } 99%{ opacity: 0.94; } }
 @keyframes glitch{ 0%{ transform: translate(0); text-shadow: -2px 0 red, 2px 0 cyan; } 100%{ transform: translate(1px,-1px); text-shadow: 2px 0 red, -2px 0 cyan; } }
 
-@media (prefers-reduced-motion: reduce){ body, #voz .cursor, .glitch, .vela .fogo, .selos .selo{ animation: none !important; } }
+@media (prefers-reduced-motion: reduce){ body.assombrado .tela, .presenca .cursor, .porta-legenda, .grao, .balanca, .glitch, .vela .fogo, .selos .selo{ animation: none !important; } }
 
 /* ---- a grade do porão: só sobe quando o mecanismo morre ---- */
 .grade-cena{ text-align:center; position:relative; }
